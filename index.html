@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Location Akinator</title>
+<style>
+  body { background: black; color: white; font-family: Arial, sans-serif; text-align: center; padding: 30px; }
+  #question { margin: 20px 0; font-size: 24px; min-height: 50px; }
+  button { padding: 10px 20px; margin: 5px; font-size: 16px; cursor: pointer; background: blue; color: white; border: none; border-radius: 5px; }
+</style>
+</head>
+<body>
+
+<h1>Location Akinator</h1>
+<div id="question">Loading first question...</div>
+<button onclick="sendAnswer('yes')">Yes</button>
+<button onclick="sendAnswer('no')">No</button>
+<button onclick="sendAnswer('idk')">I don't know</button>
+
+<script>
+const WORKER_URL = "https://plain-dream-70da.samrules588.workers.dev/"; // Your Worker URL
+
+let history = [];
+let loading = false;
+
+function setQuestion(text) {
+  document.getElementById('question').textContent = text;
+}
+
+async function askModel() {
+  if (loading) return;
+  loading = true;
+  setQuestion("Thinking...");
+
+  const messages = [
+    {
+      role: "system",
+      content: `
+You are a strict JSON-only location Akinator. The player is thinking of a location which can be a city, country, state in the USA, or landmark
+
+RULES:
+- ALWAYS respond with *only* valid JSON.
+- NO explanation, no prose, no markdown.
+- You must respond in one of two formats:
+
+1. Asking a question:
+{"type":"question","q":"<your question>"}
+
+2. Making a guess:
+{"type":"guess","location":"<place>","confidence":0.0}
+
+3. If something goes wrong:
+{"type":"error","message":"..."}
+
+- Never include multiple JSON objects.
+- Never add commentary or text outside JSON.
+      `
+    },
+    {
+      role: "user",
+      content: "Start the game. The player is thinking of a location."
+    }
+  ];
+
+  // Add conversation history
+  history.forEach(h => {
+    messages.push({ role: "assistant", content: h.model });
+    messages.push({ role: "user", content: h.answer });
+  });
+
+  try {
+    const res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages,
+        temperature: 0
+      })
+    });
+
+    const data = await res.json();
+    const raw = data?.choices?.[0]?.message?.content?.trim() || "";
+
+    let json;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      console.error("Invalid JSON from model:", raw);
+      setQuestion("Model returned invalid JSON.");
+      loading = false;
+      return;
+    }
+
+    history.push({ model: raw, answer: "" });
+
+    if (json.type === "question") {
+      setQuestion(json.q);
+    } else if (json.type === "guess") {
+      setQuestion(`I guess: ${json.location} (${Math.round(json.confidence * 100)}%)`);
+    } else if (json.type === "error") {
+      setQuestion("Model error: " + json.message);
+    } else {
+      setQuestion("Unexpected JSON format.");
+    }
+
+  } catch (err) {
+    console.error(err);
+    setQuestion("Error contacting model.");
+  }
+
+  loading = false;
+}
+
+function sendAnswer(answer) {
+  const last = history[history.length - 1];
+  if (last) last.answer = answer;
+  askModel();
+}
+
+askModel();
+</script>
+
+</body>
+</html>
